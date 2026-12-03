@@ -1,0 +1,9 @@
+# Classical-only SSH KEX
+KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256
+
+# Experimental 10.4/10.5 incompatible draft key
+HostKeyAlgorithms ssh-mldsa44-ed25519@openssh.com,ssh-ed25519
+
+# Finalized OpenSSH 10.6 hybrid PQ configuration
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
+HostKeyAlgorithms ssh-mldsa44-ed25519

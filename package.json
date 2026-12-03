@@ -1,0 +1,39 @@
+{
+  "name": "zerocbom",
+  "version": "0.1.0",
+  "description": "Zero-egress, zero-dependency local Cryptographic Bill of Materials (CBOM) scanner, CycloneDX 1.7 / SARIF generator, GitHub Action, and stdio MCP server tuned to the Dec 2, 2026 NSA PQC advisory.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "zerocbom": "./bin/zerocbom.mjs",
+    "zerocbom-mcp": "./bin/zerocbom-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "scan": "node ./bin/zerocbom.mjs scan ."
+  },
+  "keywords": [
+    "cbom",
+    "pqc",
+    "post-quantum",
+    "cryptography",
+    "cyclonedx",
+    "sarif",
+    "mcp",
+    "cnsa-2.0",
+    "x25519mlkem768",
+    "ml-kem",
+    "ml-dsa",
+    "zero-egress"
+  ]
+}

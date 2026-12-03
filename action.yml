@@ -1,0 +1,105 @@
+name: 'ZeroCBOM Local PQC Scanner'
+description: 'Zero-egress, zero-dependency Cryptographic Bill of Materials (CycloneDX 1.7 + SARIF 2.1.0) scanner tuned to the Dec 2, 2026 NSA PQC advisory.'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  path:
+    description: 'Repository directory to scan'
+    required: false
+    default: '.'
+  fail-on:
+    description: 'Fail the check on findings at or above: p0 | p1 | none'
+    required: false
+    default: 'none'
+  sarif-output:
+    description: 'Path to write SARIF 2.1.0 report'
+    required: false
+    default: 'zerocbom.sarif'
+  cbom-output:
+    description: 'Path to write CycloneDX 1.7 CBOM JSON'
+    required: false
+    default: 'cbom-cyclonedx-1.7.json'
+  numbers-only-cbom:
+    description: 'Strip file locations and repo name from the CycloneDX CBOM artifact'
+    required: false
+    default: 'false'
+  include-tests:
+    description: 'Include test/fixture directories in scan'
+    required: false
+    default: 'false'
+
+outputs:
+  p0-count:
+    description: 'Count of P0 immediate findings'
+    value: ${{ steps.run-zerocbom.outputs.p0-count }}
+  p1-count:
+    description: 'Count of P1 short-term auth/signing findings'
+    value: ${{ steps.run-zerocbom.outputs.p1-count }}
+  p2-count:
+    description: 'Count of P2 NSA interim stopgap findings'
+    value: ${{ steps.run-zerocbom.outputs.p2-count }}
+  safe-count:
+    description: 'Count of verified quantum-resistant / safe primitives'
+    value: ${{ steps.run-zerocbom.outputs.safe-count }}
+  posture-grade:
+    description: 'Computed code/IaC posture grade'
+    value: ${{ steps.run-zerocbom.outputs.posture-grade }}
+  sarif-path:
+    description: 'Path to generated SARIF 2.1.0 file'
+    value: ${{ inputs.sarif-output }}
+  cbom-path:
+    description: 'Path to generated CycloneDX 1.7 CBOM file'
+    value: ${{ inputs.cbom-output }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run ZeroCBOM locally (zero egress)
+      id: run-zerocbom
+      shell: bash
+      env:
+        ZC_ACTION_PATH: ${{ github.action_path }}
+        ZC_SCAN_PATH: ${{ inputs.path }}
+        ZC_FAIL_ON: ${{ inputs.fail-on }}
+        ZC_SARIF_OUT: ${{ inputs.sarif-output }}
+        ZC_CBOM_OUT: ${{ inputs.cbom-output }}
+        ZC_NUMBERS_ONLY: ${{ inputs.numbers-only-cbom }}
+        ZC_INCLUDE_TESTS: ${{ inputs.include-tests }}
+      run: |
+        set -euo pipefail
+        EXTRA_FLAGS=()
+        if [ "${ZC_INCLUDE_TESTS}" = "true" ]; then
+          EXTRA_FLAGS+=(--include-tests)
+        fi
+
+        # 1. Print human summary + write SARIF 2.1.0
+        node "${ZC_ACTION_PATH}/bin/zerocbom.mjs" scan "${ZC_SCAN_PATH}" --format table "${EXTRA_FLAGS[@]}"
+        node "${ZC_ACTION_PATH}/bin/zerocbom.mjs" scan "${ZC_SCAN_PATH}" --format sarif --out "${ZC_SARIF_OUT}" "${EXTRA_FLAGS[@]}"
+
+        # 2. Write CycloneDX 1.7 CBOM (optionally numbers-only)
+        CBOM_FLAGS=("${EXTRA_FLAGS[@]}")
+        if [ "${ZC_NUMBERS_ONLY}" = "true" ]; then
+          CBOM_FLAGS+=(--numbers-only)
+        fi
+        node "${ZC_ACTION_PATH}/bin/zerocbom.mjs" scan "${ZC_SCAN_PATH}" --format cyclonedx --out "${ZC_CBOM_OUT}" "${CBOM_FLAGS[@]}"
+
+        # 3. Export aggregate counts to GitHub Actions outputs
+        SUMMARY_JSON=$(node "${ZC_ACTION_PATH}/bin/zerocbom.mjs" scan "${ZC_SCAN_PATH}" --numbers-only --format json "${EXTRA_FLAGS[@]}")
+        node -e '
+          const s = JSON.parse(process.argv[1]);
+          const fs = require("node:fs");
+          const out = process.env.GITHUB_OUTPUT;
+          const lines = [
+            `p0-count=${s.countsByTier.P0}`,
+            `p1-count=${s.countsByTier.P1}`,
+            `p2-count=${s.countsByTier.P2}`,
+            `safe-count=${s.countsByTier.SAFE}`,
+            `posture-grade=${s.postureGrade}`,
+          ];
+          fs.appendFileSync(out, lines.join("\n") + "\n");
+        ' "${SUMMARY_JSON}"
+
+        # 4. Apply fail-on gate last so artifacts always write first
+        node "${ZC_ACTION_PATH}/bin/zerocbom.mjs" scan "${ZC_SCAN_PATH}" --numbers-only --format json --fail-on "${ZC_FAIL_ON}" "${EXTRA_FLAGS[@]}" > /dev/null

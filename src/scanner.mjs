@@ -10,7 +10,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  isRuleSuppressed,
   isSupportedFile,
+  preprocessFileLines,
   redactLineExcerpt,
   RULES,
   RULES_BY_ID,
@@ -19,8 +21,8 @@ import {
 } from './rules.mjs';
 
 export const TOOL_NAME = 'zerocbom';
-export const TOOL_VERSION = '0.1.0';
-export const SCHEMA_VERSION = '1.0.0';
+export const TOOL_VERSION = '0.2.0';
+export const SCHEMA_VERSION = '1.1.0';
 
 const DEFAULT_SKIP_DIRS = new Set([
   '.git',
@@ -107,13 +109,6 @@ function isTestFilePath(relPath) {
   );
 }
 
-function isCommentOnlyLine(line) {
-  const t = line.trim();
-  if (!t) return true;
-  // Keep config directives in NGINX/SSH/WireGuard/YAML, skip pure prose doc comments in code
-  return t.startsWith('//') || t.startsWith('/*') || t.startsWith('* ');
-}
-
 function walkFiles(rootDir, currentDir, opts, outFiles, stats) {
   let entries;
   try {
@@ -176,6 +171,30 @@ function computePostureGrade(countsByTier) {
 }
 
 /**
+ * Projects any full scan report into a strictly leak-free numbers-only report
+ * (zero paths, zero snippets, zero repo names) without re-scanning the filesystem.
+ */
+export function toNumbersOnlyReport(report) {
+  return {
+    schemaVersion: report.schemaVersion,
+    tool: report.tool,
+    toolVersion: report.toolVersion,
+    toolSha256: report.toolSha256,
+    scannedAt: report.scannedAt,
+    zeroEgress: true,
+    numbersOnly: true,
+    postureGrade: report.postureGrade,
+    filesScanned: report.filesScanned,
+    totalFindings: report.totalFindings,
+    suppressedCount: report.suppressedCount || 0,
+    countsByTier: { ...report.countsByTier },
+    countsByCategory: { ...report.countsByCategory },
+    countsByRuleId: { ...report.countsByRuleId },
+    countsByAlgorithm: { ...report.countsByAlgorithm },
+  };
+}
+
+/**
  * Scans a local repository or directory for cryptographic assets & Dec 2 NSA PQC findings.
  *
  * @param {string} targetDir - Local directory path
@@ -186,7 +205,7 @@ export function scanDirectory(targetDir, options = {}) {
   let rootStat;
   try {
     rootStat = statSync(rootDir);
-  } catch (err) {
+  } catch {
     throw new Error(`Target path not found: ${targetDir}`);
   }
   if (!rootStat.isDirectory()) {
@@ -213,6 +232,7 @@ export function scanDirectory(targetDir, options = {}) {
   const lineRules = RULES.filter((r) => r.mode === 'line');
   const findings = [];
   let filesScanned = 0;
+  let suppressedCount = 0;
 
   for (const f of files) {
     let rawBuf;
@@ -228,11 +248,16 @@ export function scanDirectory(targetDir, options = {}) {
     }
     filesScanned++;
     const content = rawBuf.toString('utf8');
-    const lines = content.split(/\r?\n/);
+    const processedLines = preprocessFileLines(content, f.ext, f.baseName);
 
     // Avoid duplicate findings on the exact same (file, line, ruleId)
     const seen = new Set();
     const recordFinding = (ruleId, lineNum, excerpt) => {
+      const lineInfo = processedLines[lineNum - 1];
+      if (lineInfo && isRuleSuppressed(lineInfo.suppressed, ruleId)) {
+        suppressedCount++;
+        return;
+      }
       const key = `${ruleId}:${lineNum}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -252,20 +277,16 @@ export function scanDirectory(targetDir, options = {}) {
       });
     };
 
-    // 1. Structural block detectors
-    const structuralHits = runStructuralDetectors(f.relPath, f.baseName, f.ext, content);
+    // 1. Structural block detectors (comment-stripped + ignore-aware)
+    const structuralHits = runStructuralDetectors(f.relPath, f.baseName, f.ext, content, processedLines);
     for (const hit of structuralHits) {
       recordFinding(hit.ruleId, hit.line, hit.excerpt);
     }
 
-    // 2. Line-level detectors
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line.trim()) continue;
-      const isCodeComment =
-        ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.go', '.rs', '.java'].includes(f.ext) &&
-        isCommentOnlyLine(line);
-      if (isCodeComment) continue;
+    // 2. Line-level detectors (skipping comments, block comments, and zerocbom-ignore lines)
+    for (let i = 0; i < processedLines.length; i++) {
+      const lineInfo = processedLines[i];
+      if (lineInfo.isCommentOrEmpty) continue;
 
       for (const rule of lineRules) {
         if (rule.exts && !rule.exts.has(f.ext)) {
@@ -281,8 +302,8 @@ export function scanDirectory(targetDir, options = {}) {
             (lb.startsWith('caddyfile') || lb.startsWith('nginx'));
           if (!allowProxyBase && !(isExtensionlessConfig && rule.exts.has('.conf'))) continue;
         }
-        if (rule.match(line, f.relPath)) {
-          recordFinding(rule.id, i + 1, redactLineExcerpt(line));
+        if (rule.match(lineInfo.code, f.relPath)) {
+          recordFinding(rule.id, lineInfo.lineNum, redactLineExcerpt(lineInfo.raw));
         }
       }
     }
@@ -313,30 +334,7 @@ export function scanDirectory(targetDir, options = {}) {
   const scannedAt = new Date().toISOString();
   const toolSha256 = getToolSha256();
 
-  // Strictly numbers-only payload: ZERO paths, ZERO excerpts, ZERO repo names!
-  if (opts.numbersOnly) {
-    return {
-      schemaVersion: SCHEMA_VERSION,
-      tool: TOOL_NAME,
-      toolVersion: TOOL_VERSION,
-      toolSha256,
-      scannedAt,
-      zeroEgress: true,
-      numbersOnly: true,
-      postureGrade,
-      filesScanned,
-      totalFindings: findings.length,
-      countsByTier,
-      countsByCategory,
-      countsByRuleId,
-      countsByAlgorithm,
-    };
-  }
-
-  const truncated = opts.maxFindings > 0 && findings.length > opts.maxFindings;
-  const exposedFindings = truncated ? findings.slice(0, opts.maxFindings) : findings;
-
-  return {
+  const fullReport = {
     schemaVersion: SCHEMA_VERSION,
     tool: TOOL_NAME,
     toolVersion: TOOL_VERSION,
@@ -347,15 +345,28 @@ export function scanDirectory(targetDir, options = {}) {
     targetName: basename(rootDir),
     postureGrade,
     filesScanned,
+    suppressedCount,
     walkStats,
     totalFindings: findings.length,
-    truncated,
+    truncated: false,
     countsByTier,
     countsByCategory,
     countsByRuleId,
     countsByAlgorithm,
-    findings: exposedFindings,
+    findings,
   };
+
+  // Strictly numbers-only payload: ZERO paths, ZERO excerpts, ZERO repo names!
+  if (opts.numbersOnly) {
+    return toNumbersOnlyReport(fullReport);
+  }
+
+  const truncated = opts.maxFindings > 0 && findings.length > opts.maxFindings;
+  if (truncated) {
+    fullReport.truncated = true;
+    fullReport.findings = findings.slice(0, opts.maxFindings);
+  }
+  return fullReport;
 }
 
 /**

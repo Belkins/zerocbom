@@ -65,8 +65,10 @@ test('multi-language fixtures trigger all 4 Dec 2 NSA tiers accurately', () => {
   assert.ok(ruleIds.has('ZC-P2-STOPGAP-RSA'), 'must classify RSA_3072 as P2 interim stopgap');
 
   // SAFE verified PQ & anti-panic symmetric primitives
-  assert.ok(ruleIds.has('ZC-SAFE-HYBRID-PQ'), 'must recognize X25519MLKEM768, PQ ALB policy, OpenSSH 10.6');
-  assert.ok(ruleIds.has('ZC-SAFE-SYMMETRIC-HASH'), 'must recognize AES-256-GCM / ChaCha20-Poly1305 as SAFE');
+  assert.ok(ruleIds.has('ZC-SAFE-PQ-KEM'), 'must recognize X25519MLKEM768 / mlkem768x25519-sha256 as SAFE KEM');
+  assert.ok(ruleIds.has('ZC-SAFE-PQ-SIGNATURE'), 'must recognize finalized OpenSSH 10.6 ssh-mldsa44-ed25519 as SAFE signature');
+  assert.ok(ruleIds.has('ZC-SAFE-PQ-PROTOCOL'), 'must recognize AWS PQ-2025-09 ALB policy as SAFE protocol');
+  assert.ok(ruleIds.has('ZC-SAFE-SYMMETRIC-AEAD'), 'must recognize AES-256-GCM / ChaCha20-Poly1305 as SAFE AEAD');
 
   // Ensure hybrid X25519MLKEM768 + TLSv1.3 line does NOT false-trigger classical/legacy rules
   const nginxClassical = report.findings.filter(

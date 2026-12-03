@@ -1,0 +1,22 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Resources:
+  HttpsMissingPolicyListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      Port: 443
+      Protocol: HTTPS
+      LoadBalancerArn: !Ref MainAlb
+  HttpsLegacyPolicyListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      Port: 8443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-2016-08
+      LoadBalancerArn: !Ref MainAlb
+  HttpsPqListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      Port: 9443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09
+      LoadBalancerArn: !Ref MainAlb

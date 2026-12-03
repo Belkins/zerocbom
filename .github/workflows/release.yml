@@ -1,0 +1,65 @@
+name: Release & Provenance
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: Build deterministic npm tarball and SHA256SUMS.txt
+        run: |
+          mkdir -p release-assets
+          TARBALL=$(npm pack --pack-destination release-assets | tail -n 1)
+          echo "TARBALL=${TARBALL}" >> "${GITHUB_ENV}"
+          (
+            cd release-assets
+            sha256sum "${TARBALL}" > SHA256SUMS.txt
+          )
+          sha256sum src/rules.mjs src/scanner.mjs src/formatters.mjs bin/zerocbom.mjs bin/zerocbom-mcp.mjs >> release-assets/SHA256SUMS.txt
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'release-assets/*'
+
+      - name: Upload release assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "release-assets/${TARBALL}" release-assets/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG_NAME}" "release-assets/${TARBALL}" release-assets/SHA256SUMS.txt \
+              --title "ZeroCBOM ${TAG_NAME}" \
+              --generate-notes
+          fi
+
+      - name: Publish to npm with OIDC provenance (when NPM_TOKEN secret is configured)
+        if: startsWith(github.ref, 'refs/tags/v') && secrets.NPM_TOKEN != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public

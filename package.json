@@ -1,6 +1,6 @@
 {
   "name": "zerocbom",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-egress, zero-dependency local Cryptographic Bill of Materials (CBOM) scanner, CycloneDX 1.7 / SARIF generator, GitHub Action, and stdio MCP server tuned to the Dec 2, 2026 NSA PQC advisory.",
   "type": "module",
   "license": "Apache-2.0",
@@ -15,6 +15,7 @@
     "bin/",
     "src/",
     "action.yml",
+    "server.json",
     "README.md",
     "LICENSE"
   ],

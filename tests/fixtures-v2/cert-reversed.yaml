@@ -1,0 +1,23 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: reversed-order-p256
+spec:
+  privateKey:
+    size: 256
+    rotationPolicy: Always
+    algorithm: ECDSA
+---
+# Commented key spec should not trigger:
+# spec:
+#   privateKey:
+#     size: 256
+#     algorithm: ECDSA
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clean-p384
+spec:
+  privateKey:
+    size: 384
+    algorithm: ECDSA

@@ -1,10 +1,10 @@
 /**
- * ZeroCBOM Output Formatters:
+ * ZeroCBOM v0.2.0 Output Formatters:
  *   - table     (human-readable terminal report)
  *   - json      (structured full or strict --numbers-only JSON)
- *   - markdown  (GitHub PR comment / audit summary)
+ *   - markdown  (GitHub PR comment / step summary)
  *   - sarif     (valid SARIF 2.1.0 for GitHub Code Scanning)
- *   - cyclonedx (valid CycloneDX 1.7 CBOM with cryptographic-asset components)
+ *   - cyclonedx (valid CycloneDX 1.7 CBOM with accurate algorithm/protocol primitives)
  */
 
 import { randomUUID } from 'node:crypto';
@@ -21,16 +21,19 @@ export function formatTable(report) {
   lines.push(`ZeroCBOM v${report.toolVersion} · Local Zero-Egress NSA Dec 2 PQC Scanner`);
   lines.push('='.repeat(74));
   if (report.numbersOnly) {
-    lines.push(`Mode:          NUMBERS-ONLY (zero paths, zero snippets, zero repo names)`);
+    lines.push('Mode:          NUMBERS-ONLY (zero paths, zero snippets, zero repo names)');
   } else {
     lines.push(`Target:        ${report.targetName}`);
   }
-  lines.push(`Files scanned: ${report.filesScanned}  |  Posture grade: ${report.postureGrade}  |  Tool SHA-256: ${report.toolSha256.slice(0, 12)}`);
+  const suppressedPart = report.suppressedCount ? `  |  Suppressed: ${report.suppressedCount}` : '';
+  lines.push(
+    `Files scanned: ${report.filesScanned}  |  Posture grade: ${report.postureGrade}${suppressedPart}  |  Tool SHA-256: ${report.toolSha256.slice(0, 12)}`,
+  );
   lines.push('-'.repeat(74));
-  lines.push(`  P0 Immediate (HNDL / 256-bit ECC / IaC Trap): ${String(c.P0).padStart(4)}`);
-  lines.push(`  P1 Short-Term Auth / Signing:                 ${String(c.P1).padStart(4)}`);
-  lines.push(`  P2 NSA Interim Stopgap (RSA-3072+ / P-384+):  ${String(c.P2).padStart(4)}`);
-  lines.push(`  SAFE Quantum-Resistant / Anti-Panic:          ${String(c.SAFE).padStart(4)}`);
+  lines.push(`  P0 Immediate (HNDL / 256-bit ECC / IaC / Runtime): ${String(c.P0).padStart(4)}`);
+  lines.push(`  P1 Short-Term Auth / Signing:                      ${String(c.P1).padStart(4)}`);
+  lines.push(`  P2 NSA Interim Stopgap (RSA-3072+ / P-384+):       ${String(c.P2).padStart(4)}`);
+  lines.push(`  SAFE Quantum-Resistant / Anti-Panic:               ${String(c.SAFE).padStart(4)}`);
   lines.push('-'.repeat(74));
 
   if (report.numbersOnly) {
@@ -41,7 +44,7 @@ export function formatTable(report) {
     } else {
       for (const [ruleId, count] of entries) {
         const tier = RULES_BY_ID[ruleId]?.tier || '?';
-        lines.push(`  [${tier.padEnd(4)}] ${ruleId.padEnd(32)} ${String(count).padStart(4)}`);
+        lines.push(`  [${tier.padEnd(4)}] ${ruleId.padEnd(36)} ${String(count).padStart(4)}`);
       }
     }
     lines.push('');
@@ -85,13 +88,18 @@ export function formatMarkdown(report) {
     lines.push(`- **Mode:** \`--numbers-only\` (${report.filesScanned} files scanned; zero paths or excerpts included)`);
   }
   lines.push(`- **Code/IaC Posture Grade:** **${report.postureGrade}**`);
+  if (report.suppressedCount) {
+    lines.push(`- **Suppressed via \`zerocbom-ignore\`:** ${report.suppressedCount}`);
+  }
   lines.push('');
   lines.push('| Tier | Meaning | Count |');
   lines.push('| :--- | :--- | ---: |');
-  lines.push(`| **P0** | Immediate (Transport HNDL, AWS ALB IaC trap, WireGuard no-PSK, Dec 2 256-bit ECC / Pairing) | **${c.P0}** |`);
+  lines.push(
+    `| **P0** | Immediate (Transport HNDL, AWS/GCP/Azure IaC traps, WireGuard no-PSK, Go/OpenSSL runtime ceilings, Dec 2 256-bit ECC / Pairing) | **${c.P0}** |`,
+  );
   lines.push(`| **P1** | Short-Term Auth & Signing (JWT ES256/EdDSA, cert-manager P-256) | **${c.P1}** |`);
   lines.push(`| **P2** | NSA Interim Stopgap (RSA-3072/4096, P-384/P-521 — do NOT panic-swap to Ed25519) | **${c.P2}** |`);
-  lines.push(`| **SAFE** | Verified Hybrid PQ / FIPS 203-205 / Safe 256-bit Symmetric | **${c.SAFE}** |`);
+  lines.push(`| **SAFE** | Verified Hybrid PQ KEM / FIPS 204-205 Signatures / PQ Protocols / Safe Symmetric & Hash | **${c.SAFE}** |`);
   lines.push('');
 
   if (!report.numbersOnly && report.findings && report.findings.length > 0) {
@@ -159,6 +167,7 @@ export function formatSarif(report) {
       tier: f.tier,
       category: f.category,
       algorithm: f.algorithm?.name || f.ruleId,
+      primitive: f.algorithm?.primitive || 'other',
     },
   }));
 
@@ -184,8 +193,11 @@ export function formatSarif(report) {
 }
 
 /**
- * Valid CycloneDX 1.7 CBOM JSON with `cryptographic-asset` components and `cryptoProperties`.
- * Strictly respects `numbersOnly` by omitting file paths & line occurrences when set!
+ * Valid CycloneDX 1.7 CBOM JSON with `cryptographic-asset` components and accurate
+ * `cryptoProperties` distinguishing `assetType: "algorithm"` (kem, signature, key-agree,
+ * ae, hash, other) from `assetType: "protocol"` (TLS/ALB/SSH/WireGuard/runtime configs).
+ *
+ * Strictly respects `numbersOnly` by omitting file paths & line occurrences when set.
  */
 export function formatCycloneDx(report) {
   const byRule = new Map();
@@ -213,31 +225,47 @@ export function formatCycloneDx(report) {
   }
 
   const components = [...byRule.values()].map(({ rule, count, occurrences }) => {
+    const alg = rule.algorithm;
+    const isProtocol = alg.assetType === 'protocol' || alg.primitive === 'protocol';
+
+    const cryptoProperties = isProtocol
+      ? {
+          assetType: 'protocol',
+          protocolProperties: {
+            type: alg.protocolType || 'tls',
+            version: alg.protocolVersion || '1.3',
+          },
+        }
+      : {
+          assetType: 'algorithm',
+          algorithmProperties: {
+            primitive: alg.primitive,
+            classicalSecurityLevel: alg.classicalSecurityLevel,
+            nistQuantumSecurityLevel: alg.nistQuantumSecurityLevel,
+            executionEnvironment: 'software-plain-ram',
+          },
+        };
+
+    if (alg.oid) {
+      cryptoProperties.oid = alg.oid;
+    }
+
     const comp = {
       type: 'cryptographic-asset',
       'bom-ref': `crypto:${rule.id.toLowerCase()}`,
-      name: rule.algorithm.name,
+      name: alg.name,
       description: rule.title,
-      cryptoProperties: {
-        assetType: 'algorithm',
-        algorithmProperties: {
-          primitive: rule.algorithm.primitive,
-          classicalSecurityLevel: rule.algorithm.classicalSecurityLevel,
-          nistQuantumSecurityLevel: rule.algorithm.nistQuantumSecurityLevel,
-          executionEnvironment: 'software-plain-ram',
-        },
-      },
+      cryptoProperties,
       properties: [
         { name: 'zerocbom:rule-id', value: rule.id },
         { name: 'zerocbom:tier', value: rule.tier },
         { name: 'zerocbom:category', value: rule.category },
+        { name: 'zerocbom:primitive', value: alg.primitive },
         { name: 'zerocbom:nsa-dec2-status', value: TIER_META[rule.tier].nsaStatus },
         { name: 'zerocbom:occurrences-count', value: String(count) },
       ],
     };
-    if (rule.algorithm.oid) {
-      comp.cryptoProperties.oid = rule.algorithm.oid;
-    }
+
     if (!report.numbersOnly && occurrences.length > 0) {
       comp.evidence = {
         occurrences: occurrences.slice(0, 200),
@@ -274,6 +302,7 @@ export function formatCycloneDx(report) {
         { name: 'zerocbom:numbers-only', value: String(Boolean(report.numbersOnly)) },
         { name: 'zerocbom:posture-grade', value: report.postureGrade },
         { name: 'zerocbom:files-scanned', value: String(report.filesScanned) },
+        { name: 'zerocbom:suppressed-count', value: String(report.suppressedCount || 0) },
         { name: 'zerocbom:p0-count', value: String(report.countsByTier.P0) },
         { name: 'zerocbom:p1-count', value: String(report.countsByTier.P1) },
         { name: 'zerocbom:p2-count', value: String(report.countsByTier.P2) },

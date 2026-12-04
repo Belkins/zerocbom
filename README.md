@@ -27,7 +27,11 @@
 ## 1-Command Local Scan
 
 ```bash
-# Clone and run with zero npm install required
+# Install globally via Homebrew (macOS / Linux)
+brew install Belkins/tap/zerocbom
+zerocbom scan /path/to/your-repo
+
+# Or clone and run directly with zero npm install required
 node bin/zerocbom.mjs scan /path/to/your-repo
 
 # Single-pass multi-artifact emit (writes table.txt, report.md, results.sarif, cbom.json, summary.json from ONE scan)

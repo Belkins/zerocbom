@@ -1,6 +1,6 @@
 class Zerocbom < Formula
   desc "Zero-egress, zero-dependency local CBOM (CycloneDX 1.7 / SARIF 2.1.0) CLI and MCP server for Dec 2 NSA PQC"
-  homepage "https://pqcheck.vercel.app"
+  homepage "https://pqcheck.vladyslavpodoliako.com"
   url "https://github.com/Belkins/zerocbom/releases/download/v0.2.0/zerocbom-0.2.0.tgz"
   sha256 "86d39960faf21679980bd76f43f2cff60794d3a5cbc35c1e6b25b767a3078f0e"
   license "Apache-2.0"

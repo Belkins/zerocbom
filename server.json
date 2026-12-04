@@ -3,7 +3,7 @@
   "name": "io.zerocbom/zerocbom-mcp",
   "description": "Zero-egress, zero-dependency local Cryptographic Bill of Materials (CycloneDX 1.7) & Dec 2, 2026 NSA PQC remediation MCP server for coding agents.",
   "version": "0.2.0",
-  "websiteUrl": "https://pqcheck.vercel.app",
+  "websiteUrl": "https://pqcheck.vladyslavpodoliako.com",
   "packages": [
     {
       "registryType": "npm",

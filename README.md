@@ -9,7 +9,7 @@
 - **Accurate CycloneDX 1.7 primitives.** Separates `assetType: "algorithm"` (`kem`, `signature`, `key-agree`, `ae`, `hash`, `other`) from `assetType: "protocol"` (TLS/ALB/SSH/WireGuard/runtime configs).
 - **Built for AI coding agents.** Ships a native local stdio MCP server (`zerocbom-mcp`) and an Official MCP Registry manifest (`server.json`) so Claude Code, Codex, Antigravity, or Cursor can inspect your repo's CBOM and author scoped remediation PRs locally.
 
-> **Companion live external prober:** ZeroCBOM audits what lives inside your repositories and IaC. To verify live external TLS 1.3 (`X25519MLKEM768` / RFC 10024), leaf cert curves, and SSH `KEXINIT` negotiation on your production endpoints, run **[PQCheck](https://pqcheck.vercel.app)**.
+> **Companion live external prober:** ZeroCBOM audits what lives inside your repositories and IaC. To verify live external TLS 1.3 (`X25519MLKEM768` / RFC 10024), leaf cert curves, and SSH `KEXINIT` negotiation on your production endpoints, run **[PQCheck](https://pqcheck.vladyslavpodoliako.com)**.
 
 ---
 
